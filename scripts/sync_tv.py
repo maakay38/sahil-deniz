@@ -11,7 +11,7 @@ from pathlib import Path
 CHANNEL = "UCH7VCWwkt4j8U9S7-0HX5eg"
 UPLOADS = "UUH7VCWwkt4j8U9S7-0HX5eg"
 FILE = Path(__file__).resolve().parents[1] / "tv-videos.json"
-NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015", "media": "http://search.yahoo.com/mrss/"}
 ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 def get(url):
@@ -31,16 +31,28 @@ def category(title):
             return label
     return "Diğer"
 
+def view_data(value, previous=None):
+    """Preserve the last observed count and date if unavailable."""
+    old = previous[4:7] if previous and len(previous) >= 7 else [None, "", False]
+    if value is None or not str(value).isdigit():
+        return old
+    count = int(value)
+    if old[0] == count and not old[2]:
+        return old
+    return [count, dt.datetime.now(dt.timezone.utc).isoformat(), False]
+
 def rss(old):
     root = ET.fromstring(get("https://www.youtube.com/feeds/videos.xml?channel_id=" + CHANNEL))
     previous = {v[0]: v for v in old}
     new = []
-    for entry in root.findall("a:entry", NS):
+    for entry in sorted(root.findall("a:entry", NS), key=lambda e: e.findtext("a:published", "", NS), reverse=True):
         ident = entry.findtext("yt:videoId", "", NS)
         title = entry.findtext("a:title", "", NS)
         if ID.fullmatch(ident) and title:
             prior = previous.get(ident)
-            new.append([ident, title, prior[2] if prior else "", category(title)])
+            stats = entry.find("media:group/media:community/media:statistics", NS)
+            views = stats.get("views") if stats is not None else None
+            new.append([ident, title, prior[2] if prior else "", category(title)] + view_data(views, prior))
     if not new:
         raise RuntimeError("Feed returned no valid video entries; keeping previous catalogue")
     seen = {v[0] for v in new}
@@ -63,7 +75,8 @@ def duration(value):
     h += d * 24
     return f"{h}:{minute:02d}:{sec:02d}" if h else f"{minute}:{sec:02d}"
 
-def full_sync(key):
+def full_sync(key, old):
+    previous = {v[0]: v for v in old}
     ids = []
     token = None
     while True:
@@ -80,12 +93,12 @@ def full_sync(key):
             break
     found = {}
     for start in range(0, len(ids), 50):
-        data = api(key, "videos", part="snippet,contentDetails,status", id=",".join(ids[start:start+50]))
+        data = api(key, "videos", part="snippet,contentDetails,status,statistics", id=",".join(ids[start:start+50]))
         for item in data.get("items", []):
             if item["status"]["privacyStatus"] != "public" or item["snippet"]["channelId"] != CHANNEL:
                 continue
             title = item["snippet"]["title"]
-            found[item["id"]] = [item["id"], title, duration(item["contentDetails"].get("duration")), category(title)]
+            found[item["id"]] = [item["id"], title, duration(item["contentDetails"].get("duration")), category(title)] + view_data(item.get("statistics", {}).get("viewCount"), previous.get(item["id"]))
     if not found:
         raise RuntimeError("No public video entries were returned; preserving catalogue")
     return [found[i] for i in ids if i in found]
@@ -94,7 +107,7 @@ def main():
     old = json.loads(FILE.read_text(encoding="utf-8"))
     key = os.getenv("YOUTUBE_API_KEY", "").strip()
     mode = "api" if key else "rss"
-    videos = full_sync(key) if key else rss(old["videos"])
+    videos = full_sync(key, old["videos"]) if key else rss(old["videos"])
     assert len({v[0] for v in videos}) == len(videos)
     if videos == old["videos"] and mode == old.get("mode"):
         print(f"No changes: {len(videos)} videos")

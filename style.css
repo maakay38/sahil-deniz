@@ -64,3 +64,6 @@ input,select,textarea{min-height:32px;padding:6px 8px;font-size:12px;border-radi
 .mobile-header .home-brand{display:flex;align-items:center;gap:8px;min-width:0}
 .tv-refresh{margin-left:3px;flex-shrink:0;border:1px solid #c4dde0;border-radius:7px;color:var(--teal);background:#edf8f8;cursor:pointer;font:700 19px/1.2 Arial,sans-serif;padding:3px 9px}.tv-refresh:disabled{opacity:.5;cursor:wait}.tv-refresh:focus-visible{outline:2px solid var(--teal)}
 .tv-library-heading{gap:7px;flex-wrap:wrap}.tv-library-heading h2{margin-right:auto}.tv-list{overscroll-behavior:contain}
+
+/* AV TV sorting and view statistics */
+.tv-sort-control{display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--muted);font-weight:700;font-size:12px}.tv-sort-control select{min-width:0;flex:1;width:100%;border:1px solid #bcd7dc;border-radius:8px;background:#f0f8f9;color:var(--ink);font:600 13px/1.3 "Segoe UI",Arial,sans-serif;padding:8px 9px;cursor:pointer}.tv-sort-control select:focus-visible{outline:2px solid var(--teal);outline-offset:1px}.tv-video-copy .tv-views{font-size:11px;color:#317285;font-weight:650;display:block;margin-top:2px}.tv-view-note{font-size:11px;margin:5px 0 0}
