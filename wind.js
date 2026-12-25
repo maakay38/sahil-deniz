@@ -91,8 +91,14 @@ export function mountWind({map,container,row,days,showColors,onStatus}){
    const tail=p.trail[0],length=Math.hypot(p.x-tail[0],p.y-tail[1]);if(length<1.2)continue;
    const alpha=Math.max(0,Math.min(1,p.age/.35,(p.life-p.age)/.55));if(!alpha)continue;
    ctx.beginPath();ctx.moveTo(tail[0],tail[1]);for(let j=1;j<p.trail.length;j++)ctx.lineTo(p.trail[j][0],p.trail[j][1]);ctx.lineTo(p.x,p.y);
-   const dark=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);dark.addColorStop(0,"rgba(9,35,49,0)");dark.addColorStop(1,"rgba(9,35,49,"+(alpha*(regional&&showColors()?.28:.55))+")");ctx.strokeStyle=dark;ctx.lineWidth=2.0;ctx.stroke();
-   const light=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);light.addColorStop(0,"rgba(245,255,255,0)");light.addColorStop(.5,"rgba(245,255,255,"+(alpha*.25)+")");light.addColorStop(1,"rgba(255,255,255,"+(alpha*.91)+")");ctx.strokeStyle=light;ctx.lineWidth=1.3;ctx.stroke();
+   // A subtle pale halo for contrast over both dark roads and wind-speed colors.
+   const halo=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
+   halo.addColorStop(0,"rgba(248,255,255,0)");halo.addColorStop(.45,"rgba(248,255,255,"+(alpha*.20)+")");halo.addColorStop(1,"rgba(248,255,255,"+(alpha*.66)+")");
+   ctx.strokeStyle=halo;ctx.lineWidth=3.4;ctx.stroke();
+   // Deep blue-green leading edge stays visible on pale map tiles.
+   const ink=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
+   ink.addColorStop(0,"rgba(0,58,79,0)");ink.addColorStop(.25,"rgba(0,76,95,"+(alpha*.32)+")");ink.addColorStop(.65,"rgba(0,91,111,"+(alpha*.81)+")");ink.addColorStop(1,"rgba(4,54,84,"+(alpha*.99)+")");
+   ctx.strokeStyle=ink;ctx.lineWidth=2.0;ctx.stroke();
   }
   frame=requestAnimationFrame(render);
  }

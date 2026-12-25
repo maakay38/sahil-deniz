@@ -1,6 +1,6 @@
 import D from "./data.js";
 import * as M from "./model.js";
-import {mountWind} from "./wind.js?v=regional-1";
+import {mountWind} from "./wind.js?v=regional-contrast-2";
 const $=id=>document.getElementById(id), E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const opt=(values,selected)=>values.map(v=>'<option '+(String(v)===String(selected)?'selected':'')+'>'+E(v)+'</option>').join("");
 const select=(id,values,value,label)=>'<label class="field">'+E(label)+'<select id="'+id+'">'+opt(values,value)+'</select></label>';
