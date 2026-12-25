@@ -1,5 +1,6 @@
 import D from "./data.js";
 import * as M from "./model.js";
+import {mountWind} from "./wind.js?v=regional-1";
 const $=id=>document.getElementById(id), E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const opt=(values,selected)=>values.map(v=>'<option '+(String(v)===String(selected)?'selected':'')+'>'+E(v)+'</option>').join("");
 const select=(id,values,value,label)=>'<label class="field">'+E(label)+'<select id="'+id+'">'+opt(values,value)+'</select></label>';
@@ -48,45 +49,20 @@ function bindDate(){if($("day"))$("day").onchange=()=>{day=$("day").value;hour=r
 function hourlyTable(rr){return table(["Saat","Hava","°C","Yağış mm","Rüzgâr km/sa","Hamle","Dalga m","Basınç hPa","Karar"],rr.map(r=>{const risk=M.assess(r),cl=k=>risk.highFields.includes(k)?"danger":risk.cautionFields.includes(k)?"caution":"";return '<tr class="'+(r.time===hour?'active-row':'')+'" data-hour="'+E(r.time)+'">'+td(r.time.slice(11))+td(M.weather(r),cl("weather_code"))+td(fmt(r.temperature),cl("temperature"))+td(fmt(r.rain)+" / %"+fmt(r.probability,0),cl("rain"))+td(fmt(r.wind)+" "+M.windName(r.wind_dir,r.wind),cl("wind"))+td(fmt(r.gust),cl("gust"))+td(fmt(r.wave),cl("wave"))+td(fmt(r.pressure,0))+'<td>'+badge(risk.level,risk.short)+'</td></tr>'}).join(""))}
 function conditions(r){if(!r)return"";const risk=M.assess(r),cl=k=>risk.highFields.includes(k)?"danger":risk.cautionFields.includes(k)?"caution":"";return '<div class="metrics">'+metric("Hava",fmt(r.temperature),"°C",M.weather(r),cl("temperature"))+metric("Rüzgâr",fmt(r.wind),"km/sa",M.windName(r.wind_dir,r.wind)+" · "+M.direction(r.wind_dir),cl("wind"))+metric("Hamle",fmt(r.gust),"km/sa","Ani esiş",cl("gust"))+metric("Dalga",fmt(r.wave),"m","Model deniz noktası",cl("wave"))+metric("Yağış",fmt(r.rain),"mm","Olasılık %"+fmt(r.probability,0),cl("rain"))+metric("Basınç",fmt(r.pressure,0),"hPa","Deniz seviyesi")+'</div><div class="rule-box">'+badge(risk.level,risk.short)+' <strong>'+E(risk.reason)+'</strong><p class="muted">Model tahmini yerel kıyı güvenliğini garanti etmez. '+link(D.mgm,"MGM deniz uyarıları")+'</p></div>'}
 
-// The map animation visualizes the selected location and hour, not a spatial wind model.
+// Wind animation follows the regional forecast when available.
 let windAnimation=!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-let stopWindLayer=null;
+let windColors=true,stopWindLayer=null,windController=null;
 function windLayer(r){
  if(stopWindLayer){stopWindLayer();stopWindLayer=null}
- const container=$("map");
- if(!container||!map||!windAnimation||!r||M.num(r.wind)===null||r.wind<=0||M.num(r.wind_dir)===null)return;
- const canvas=document.createElement("canvas");
- canvas.className="wind-flow-canvas";canvas.setAttribute("aria-hidden","true");container.appendChild(canvas);
- const ctx=canvas.getContext("2d");
- if(!ctx){canvas.remove();return}
- const angle=r.wind_dir*Math.PI/180,dx=-Math.sin(angle),dy=Math.cos(angle);
- const speed=Math.max(12,Math.min(100,10+r.wind*2.1)),length=Math.max(10,Math.min(30,10+r.wind*.42));
- let w=0,h=0,particles=[],frame=0,prev=0,ratio=Math.min(window.devicePixelRatio||1,2),stopped=false;
- function seed(){return {x:Math.random()*w,y:Math.random()*h,life:1.4+Math.random()*3,age:Math.random()*1.4,k:.75+Math.random()*.5}}
- function resize(){const nw=container.clientWidth,nh=container.clientHeight;if(nw===w&&nh===h)return;w=nw;h=nh;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);particles=Array.from({length:Math.max(22,Math.min(180,Math.floor(w*h/2600)))},seed)}
- function draw(t){
-  if(stopped||!canvas.isConnected)return;resize();
-  const dt=Math.min(.05,prev?(t-prev)/1000:0);prev=t;
-  ctx.clearRect(0,0,w,h);ctx.lineCap="round";ctx.lineJoin="round";
-  for(let i=0;i<particles.length;i++){
-   let p=particles[i];p.x+=dx*speed*p.k*dt;p.y+=dy*speed*p.k*dt;p.age+=dt;
-   if(p.x< -length||p.x>w+length||p.y< -length||p.y>h+length||p.age>p.life){p=particles[i]=seed();p.age=0}
-   const opacity=Math.min(1,p.age/.3,(p.life-p.age)/.35)*.84;if(opacity<=0)continue;
-   const tail=length*p.k;
-   for(let j=0;j<3;j++){
-    const begin=tail*(3-j)/3,end=tail*(2-j)/3;ctx.beginPath();ctx.moveTo(p.x-dx*begin,p.y-dy*begin);ctx.lineTo(p.x-dx*end,p.y-dy*end);
-    ctx.strokeStyle="rgba(5,65,83,"+(opacity*[.20,.50,1][j])+")";ctx.lineWidth=j===2?2:1.4;ctx.stroke();
-    if(j===2){ctx.strokeStyle="rgba(232,255,255,"+(opacity*.92)+")";ctx.lineWidth=.7;ctx.stroke()}
-   }
-  }
-  frame=requestAnimationFrame(draw)
- }
- resize();frame=requestAnimationFrame(draw);stopWindLayer=()=>{stopped=true;cancelAnimationFrame(frame);canvas.remove()};
+ const container=$("map"),status=$("windFieldStatus");
+ if(!container||!map||!windAnimation||!r||M.num(r.wind)===null||M.num(r.wind_dir)===null){if(status)status.textContent=windAnimation?"Tahmin alınca bölgesel akış başlar.":"Rüzgâr katmanı kapalı.";return}
+ windController=mountWind({map,container,row:r,days,showColors:()=>windColors,onStatus:mode=>{if(!status?.isConnected)return;status.textContent=mode==="regional"?"Bölgesel model tahmini • renk ve akışlar seçili saate göre.":mode==="loading"?"Bölgesel rüzgâr yükleniyor…":"Bölgesel veri alınamadı • yalnızca seçili noktanın akışı gösteriliyor.";const legend=$("windLegend");if(legend)legend.hidden=mode!=="regional"||!windColors}});
+ stopWindLayer=()=>{windController?.stop?.();windController=null;const legend=$("windLegend");if(legend)legend.hidden=true};
 }
 function windMapControls(r){
  const valid=r&&M.num(r.wind)!==null&&M.num(r.wind_dir)!==null;
- const status=valid?(r.wind<=0?"Sakin • hareket yok":M.windName(r.wind_dir,r.wind)+" · "+fmt(r.wind)+" km/sa · "+stamp(r.time)):"Tahmin alınca hareket başlar";
- return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><p class="muted wind-map-note">Animasyon seçili nokta ve saati temsil eder; bölgesel ölçüm değildir.</p>';
+ const status=valid?(M.windName(r.wind_dir,r.wind)+" · "+fmt(r.wind)+" km/sa · "+stamp(r.time)):"Tahmin alınca hareket başlar";
+ return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><label class="wind-toggle"><input id="windColors" type="checkbox" '+(windColors?'checked':'')+'><span>Rüzgâr renkleri</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><div id="windLegend" class="wind-legend" hidden><span>Rüzgâr (km/sa)</span><div class="wind-scale"><i></i><div><span>0</span><span>15</span><span>30</span><span>45</span><span>60</span><span>75+</span></div></div></div><p id="windFieldStatus" class="muted wind-map-note">Tahmin alınca bölgesel akış başlar.</p>';
 }
 
 function weatherPage(){
@@ -96,6 +72,7 @@ function weatherPage(){
  const mapCard=card("Kıyı haritası",windMapControls(r)+'<div id="map" class="map"></div><p class="map-compact-note">Kuzey yukarıdadır · Ok estiği, rüzgâr adı geldiği yönü gösterir. '+link("https://www.windy.com/?"+point.lat+","+point.lon+",12","Windy haritası")+'</p>');
  $("page").innerHTML='<div class="stack weather-dashboard">'+summary+'<div class="layout weather-workspace">'+controls+mapCard+'</div>'+(data?card("Saatlik tahmin",hourlyTable(rows().filter(r=>r.time.startsWith(day)))):card("Tahmin",'<p class="muted">Saatlik hava ve deniz verileri için <strong>Tahmini getir</strong> düğmesini kullanın.</p>'))+'</div>';
  $("windMotion").onchange=()=>{windAnimation=$("windMotion").checked;windLayer(r)};
+ $("windColors").onchange=()=>{windColors=$("windColors").checked;windController?.updateColors?.();const legend=$("windLegend");if(legend)legend.hidden=!windColors||!$("windFieldStatus").textContent.startsWith("Bölgesel model")};
  $("point").onchange=()=>{const p=allPoints().find(p=>p.name===$("point").value);if(p){setPoint(p);render()}};$("fetch").disabled=busy;$("fetch").onclick=()=>load();$("favAdd").onclick=()=>{edFav={...point};go("favorites")};
  if(data){bindDate();$("adv").onclick=()=>go("advisor");$("csv").onclick=()=>csv("saatlik-tahmin",["Tarih/saat","Sıcaklık","Yağış","Olasılık","Rüzgâr","Hamle","Rüzgâr adı","Dalga","Basınç","Karar"],rows().map(r=>[r.time,r.temperature,r.rain,r.probability,r.wind,r.gust,M.windName(r.wind_dir,r.wind),r.wave,r.pressure,M.assess(r).short]));document.querySelectorAll("[data-hour]").forEach(el=>el.onclick=()=>{hour=el.dataset.hour;render()})}
  if(window.L){const view=mapView||{center:[point.lat,point.lon],zoom:12};map=L.map("map",{doubleClickZoom:false}).setView(view.center,view.zoom,{animate:false});map.on("moveend",()=>{if(map)mapView={center:map.getCenter(),zoom:map.getZoom()}});L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);allPoints().forEach(p=>L.circleMarker([p.lat,p.lon],{radius:4,color:"#087f89",weight:1,fillOpacity:.8}).bindTooltip(p.name).addTo(map).on("click",e=>{L.DomEvent.stopPropagation(e);setPoint(p,true);render()}));L.marker([point.lat,point.lon],{interactive:false,zIndexOffset:1000,icon:L.divIcon({className:"selected-crosshair",html:'<span class="selected-crosshair-center" aria-hidden="true"></span>',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(map);if(r&&M.num(r.wind_dir)!==null&&r.wind>0){L.marker([point.lat,point.lon],{interactive:false,icon:L.divIcon({className:"wind-arrow",html:'<div style="transform:rotate('+((r.wind_dir+180)%360)+'deg);font-size:32px;color:#b52b22;text-shadow:0 0 4px white">↑</div>',iconSize:[32,32],iconAnchor:[16,56]})}).addTo(map)}map.on("click",e=>{setPoint({name:"Özel harita noktası",lat:+e.latlng.lat.toFixed(7),lon:+e.latlng.lng.toFixed(7)},true);render()});windLayer(r)}else $("map").innerHTML='<p class="muted">Harita kütüphanesi bağlanamadı. Koordinat alanlarından nokta seçebilirsiniz.</p>';
