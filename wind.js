@@ -60,7 +60,7 @@ export function mountWind({map,container,row,days,showColors,onStatus}){
   return [p.u/mag*speed,p.v/mag*speed];
  }
  function seed(warm=false){
-  const life=2.5+Math.random()*3.5,span=.50+Math.random()*.58;
+  const life=2.5+Math.random()*3.5,span=.65+Math.random()*.65;
   const p={x:Math.random()*w,y:Math.random()*h,k:.76+Math.random()*.45,age:warm?.6+Math.random()*(life-.75):0,life,span,trail:[],last:clock};
   let x=p.x,y=p.y;p.trail.push([x,y,clock]);
   if(warm){const n=10,dt=span/n;for(let i=1;i<=n;i++){const v=stepVector(x,y,p.k);x-=v[0]*dt;y-=v[1]*dt;p.trail.push([x,y,clock-i*dt])}p.trail.reverse()}
@@ -94,11 +94,11 @@ export function mountWind({map,container,row,days,showColors,onStatus}){
    // A subtle pale halo for contrast over both dark roads and wind-speed colors.
    const halo=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
    halo.addColorStop(0,"rgba(248,255,255,0)");halo.addColorStop(.45,"rgba(248,255,255,"+(alpha*.20)+")");halo.addColorStop(1,"rgba(248,255,255,"+(alpha*.66)+")");
-   ctx.strokeStyle=halo;ctx.lineWidth=3.4;ctx.stroke();
+   ctx.strokeStyle=halo;ctx.lineWidth=4.3;ctx.stroke();
    // Deep blue-green leading edge stays visible on pale map tiles.
    const ink=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
-   ink.addColorStop(0,"rgba(0,58,79,0)");ink.addColorStop(.25,"rgba(0,76,95,"+(alpha*.32)+")");ink.addColorStop(.65,"rgba(0,91,111,"+(alpha*.81)+")");ink.addColorStop(1,"rgba(4,54,84,"+(alpha*.99)+")");
-   ctx.strokeStyle=ink;ctx.lineWidth=2.0;ctx.stroke();
+   ink.addColorStop(0,"rgba(0,43,75,0)");ink.addColorStop(.20,"rgba(0,49,83,"+(alpha*.47)+")");ink.addColorStop(.55,"rgba(0,61,100,"+(alpha*.91)+")");ink.addColorStop(1,"rgba(0,34,71,"+alpha+")");
+   ctx.strokeStyle=ink;ctx.lineWidth=2.8;ctx.stroke();
   }
   frame=requestAnimationFrame(render);
  }
