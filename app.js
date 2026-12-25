@@ -19,7 +19,7 @@ function save(k,v){try{localStorage.setItem("sahil-v3-"+k,JSON.stringify(v));ret
 const presets=Object.entries(D.locations).map(([name,[lat,lon]])=>({name,lat,lon,shore:"Bilinmiyor"}));
 let point=presets.find(p=>p.name.toLocaleLowerCase("tr").includes("dragos"))||presets[0], days=3,data=null,day="",hour="",fish="İstavrit",duration=2,current="Bilinmiyor",clarity="Bilinmiyor",shore="Bilinmiyor",busy=false,map=null,marker=null,mapView=null,loadingId=0,tab="weather",radarBusy=false,radarStop=false,radarResults=[],chosen=new Set([point.name]),radarDays=3,check=new Set(),edGear=null,edJournal=null,edFav=null;
 const tabs=[["weather","☀","Hava ve Deniz","Saatlik kıyı tahmini ve gerçek harita"],["tv","▶","Av TV","AtcekBalıkTV av videolarını uygulama içinde izle"],["radar","◎","Akıllı Av Radarı","Birden çok merada elverişli saatleri karşılaştır"],["advisor","⚓","Akıllı Av Analizi","Tür, takım, yem ve güvenlik değerlendirmesi"],["score","▥","Saatlik Av Skoru","Tür bazında koşul puanı ve av pencereleri"],["marine","≈","Deniz Analizi","Dalga, akıntı, basınç ve su sıcaklığı"],["favorites","♡","Favori Meralar","Kişisel av noktalarını kaydet"],["catalog","◈","Balık Ansiklopedisi","Tür bilgileri ve mevzuat hatırlatmaları"],["gear","▣","Av Malzemeleri","Kendi takım envanterini oluştur"],["journal","▤","Av Günlüğü","Avlarını ve deneyimlerini kaydet"],["checklist","✓","Av Kontrol Listesi","Yola çıkmadan kontrol et"]];
-function message(text="",error=false){$("message").innerHTML=text?'<div class="notice '+(error?'error':'')+'">'+E(text)+'</div>':""}
+function message(text="",error=false){$("message").innerHTML=text?'<div class="notice '+(error?'error':'')+'">'+E(text)+'</div>':"";const extra=$("fullMapMessage");if(extra){extra.textContent=text;extra.classList.toggle("error",error);extra.hidden=!text}}
 function rows(){return data?.rows||[]}
 function row(){return rows().find(r=>r.time===hour)||rows().find(r=>r.time.startsWith(day))||rows()[0]}
 function nextHour(){const r=rows().find(r=>r.time>=M.nowTR())||rows()[0];hour=r?.time||"";day=hour.slice(0,10)}
@@ -27,6 +27,8 @@ function allPoints(){return [...presets,...read("favorites").filter(p=>p&&typeof
 function setPoint(p,keepMapView=false){mapView=keepMapView&&map?{center:map.getCenter(),zoom:map.getZoom()}:null;point={...p};shore=p.shore||"Bilinmiyor";data=null;day="";hour="";busy=false;loadingId++;message()}
 function go(t){if(!tabs.some(x=>x[0]===t))t="weather";tab=t;location.hash=t;document.querySelector(".sidebar").classList.remove("open");$("menu-toggle").setAttribute("aria-expanded","false");message();render()}
 function render(){
+ if(tab!=="weather")mapFull=false;
+ document.body.classList.toggle("map-full-open",mapFull);
  if(tvSyncTimer){clearInterval(tvSyncTimer);tvSyncTimer=null}
  if(stopWindLayer){stopWindLayer();stopWindLayer=null}
  if(map){map.remove();map=null;marker=null}
@@ -51,7 +53,7 @@ function conditions(r){if(!r)return"";const risk=M.assess(r),cl=k=>risk.highFiel
 
 // Wind animation follows the regional forecast when available.
 let windAnimation=!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-let windColors=true,stopWindLayer=null,windController=null;
+let windColors=true,stopWindLayer=null,windController=null,mapFull=false;
 function windLayer(r){
  if(stopWindLayer){stopWindLayer();stopWindLayer=null}
  const container=$("map"),status=$("windFieldStatus");
@@ -65,12 +67,46 @@ function windMapControls(r){
  return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><label class="wind-toggle"><input id="windColors" type="checkbox" '+(windColors?'checked':'')+'><span>Rüzgâr renkleri</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><div id="windLegend" class="wind-legend" hidden><span>Rüzgâr (km/sa)</span><div class="wind-scale"><i></i><div><span>0</span><span>15</span><span>30</span><span>45</span><span>60</span><span>75+</span></div></div></div><p id="windFieldStatus" class="muted wind-map-note">Tahmin alınca bölgesel akış başlar.</p>';
 }
 
+function applyMapFullscreen(resize=true){
+ const card=$("mapCard"),button=$("mapFullscreen");if(!card||!button)return;
+ card.classList.toggle("is-full",mapFull);document.body.classList.toggle("map-full-open",mapFull);
+ button.textContent=mapFull?"⤡ Tam ekrandan çık":"⛶ Tam ekran";button.setAttribute("aria-expanded",String(mapFull));button.setAttribute("aria-label",mapFull?"Haritayı normal boyuta döndür":"Haritayı tam ekran aç");
+ if(mapFull){card.setAttribute("role","dialog");card.setAttribute("aria-modal","true");card.setAttribute("aria-labelledby","mapHeading")}else{card.removeAttribute("role");card.removeAttribute("aria-modal");card.removeAttribute("aria-labelledby")}
+ if(resize&&map){
+  const activeMap=map,center=map.getCenter(),zoom=map.getZoom();
+  requestAnimationFrame(()=>{if(map!==activeMap||!card.isConnected)return;activeMap.invalidateSize({animate:false,pan:false});activeMap.setView(center,zoom,{animate:false});});
+ }
+}
+function toggleMapFullscreen(){
+ mapFull=!mapFull;applyMapFullscreen();$("mapFullscreen")?.focus({preventScroll:true});
+}
+document.addEventListener("keydown",e=>{
+ if(!mapFull||tab!=="weather")return;
+ if(e.key==="Escape"){e.preventDefault();toggleMapFullscreen();return}
+ if(e.key==="Tab"){
+  const card=$("mapCard");if(!card)return;
+  const focusable=[...card.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(el=>el.getClientRects().length&&el.tabIndex>=0);
+  if(!focusable.length)return;
+  const first=focusable[0],last=focusable.at(-1),active=document.activeElement;
+  if(e.shiftKey&&(active===first||!card.contains(active))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(active===last||!card.contains(active))){e.preventDefault();first.focus()}
+ }
+});
+function fullMapToolbar(){
+ const timeControls=data?select("fullMapDay",M.dates(rows()),day,"Tarih")+select("fullMapHour",rows().filter(r=>r.time.startsWith(day)).map(r=>r.time.slice(11)),hour.slice(11),"Saat"):"";
+ return '<div class="map-full-toolbar"><div class="map-full-point"><small>SEÇİLİ MERA</small><strong>'+E(point.name)+'</strong></div>'+timeControls+btn(busy?"Veriler alınıyor…":"Tahmini getir","fullMapFetch")+'</div><p id="fullMapMessage" class="map-full-message" role="status" hidden></p>';
+}
+
 function weatherPage(){
  const r=row();
  const summary=data?'<section class="card weather-summary"><div class="weather-summary-head"><div class="weather-summary-title"><h2>Saatlik hava ve deniz özeti</h2><strong>'+E(point.name)+'</strong></div><div class="weather-date">'+dateControls(false)+'</div><div class="actions weather-actions">'+btn("Akıllı Av Analizi","adv")+btn("CSV indir","csv","outline")+'</div></div>'+conditions(r)+'</section>':'';
  const controls=card("Av noktasını seç",select("point",["Özel harita noktası",...allPoints().map(p=>p.name)],point.name,"Mera")+'<div class="form-row">'+input("lat","Enlem",point.lat,"number",'step="any"')+input("lon","Boylam",point.lon,"number",'step="any"')+'</div>'+select("days",[1,3,5,7],days,"Tahmin günü")+'<div class="actions weather-fetch">'+btn(busy?"Veriler alınıyor…":"Tahmini getir","fetch")+btn("♡ Favori","favAdd","outline")+'</div><div class="selected-point-summary"><small>SEÇİLİ NOKTA</small><strong>'+E(point.name)+'</strong><small>'+E(point.lat.toFixed(5))+'°, '+E(point.lon.toFixed(5))+'°</small></div><p class="muted weather-hint">Haritada + imleci ile yeni nokta seçin.</p>');
- const mapCard=card("Kıyı haritası",windMapControls(r)+'<div id="map" class="map"></div><p class="map-compact-note">Kuzey yukarıdadır · Ok estiği, rüzgâr adı geldiği yönü gösterir. '+link("https://www.windy.com/?"+point.lat+","+point.lon+",12","Windy haritası")+'</p>');
+ const mapCard='<section id="mapCard" class="card map-card"><div class="map-card-heading"><h2 id="mapHeading">Kıyı haritası</h2><button id="mapFullscreen" class="btn outline map-fullscreen-btn" type="button" aria-controls="map" aria-expanded="false">⛶ Tam ekran</button></div>'+fullMapToolbar()+windMapControls(r)+'<div id="map" class="map"></div><p class="map-compact-note">Kuzey yukarıdadır · Ok estiği, rüzgâr adı geldiği yönü gösterir. '+link("https://www.windy.com/?"+point.lat+","+point.lon+",12","Windy haritası")+'</p></section>';
  $("page").innerHTML='<div class="stack weather-dashboard">'+summary+'<div class="layout weather-workspace">'+controls+mapCard+'</div>'+(data?card("Saatlik tahmin",hourlyTable(rows().filter(r=>r.time.startsWith(day)))):card("Tahmin",'<p class="muted">Saatlik hava ve deniz verileri için <strong>Tahmini getir</strong> düğmesini kullanın.</p>'))+'</div>';
+ applyMapFullscreen(false);
+ $("mapFullscreen").onclick=toggleMapFullscreen;
+ $("fullMapFetch").disabled=busy;$("fullMapFetch").onclick=()=>load();
+ if($("fullMapDay"))$("fullMapDay").onchange=()=>{day=$("fullMapDay").value;hour=rows().find(r=>r.time.startsWith(day))?.time||"";render();$("fullMapDay")?.focus({preventScroll:true})};
+ if($("fullMapHour"))$("fullMapHour").onchange=()=>{hour=day+"T"+$("fullMapHour").value;render();$("fullMapHour")?.focus({preventScroll:true})};
  $("windMotion").onchange=()=>{windAnimation=$("windMotion").checked;windLayer(r)};
  $("windColors").onchange=()=>{windColors=$("windColors").checked;windController?.updateColors?.();const legend=$("windLegend");if(legend)legend.hidden=!windColors||!$("windFieldStatus").textContent.startsWith("Bölgesel model")};
  $("point").onchange=()=>{const p=allPoints().find(p=>p.name===$("point").value);if(p){setPoint(p);render()}};$("fetch").disabled=busy;$("fetch").onclick=()=>load();$("favAdd").onclick=()=>{edFav={...point};go("favorites")};
