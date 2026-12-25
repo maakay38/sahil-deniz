@@ -59,68 +59,77 @@ function windLayer(r){
  canvas.className="wind-flow-canvas";canvas.setAttribute("aria-hidden","true");container.appendChild(canvas);
  const ctx=canvas.getContext("2d");
  if(!ctx){canvas.remove();return}
- // Wind direction is meteorological (where it comes from); move toward the opposite bearing.
+
+ // The measured bearing is the direction wind comes FROM; particles travel TO the opposite direction.
  const angle=Number(r.wind_dir)*Math.PI/180,dx=-Math.sin(angle),dy=Math.cos(angle),nx=-dy,ny=dx;
- const speed=Math.max(16,Math.min(115,13+Number(r.wind)*2.2));
- let w=0,h=0,particles=[],frame=0,prev=0,ratio=Math.min(window.devicePixelRatio||1,2),stopped=false;
- function seed(initial=false){
-  const base=Math.max(58,Math.min(132,Math.min(w,h)*.34));
-  const life=3.8+Math.random()*4.2;
-  return {x:Math.random()*w,y:Math.random()*h,age:initial?Math.random()*life:0,life,
-   k:.78+Math.random()*.44,length:base*(.78+Math.random()*.38),phase:Math.random()*Math.PI*2,
-   wave:140+Math.random()*100,amp:8+Math.random()*7,arrow:Math.random()<.43};
+ const baseSpeed=Math.max(13,Math.min(112,10+Number(r.wind)*2.25));
+ let w=0,h=0,particles=[],frame=0,prev=0,clock=0,stopped=false;
+ const ratio=Math.min(window.devicePixelRatio||1,2);
+ // Smooth decorative variation around the selected bearing; not a regional forecast grid.
+ function velocity(x,y,time,k){
+  const along=x*dx+y*dy,across=x*nx+y*ny;
+  const drift=.16*Math.sin(along/85+across/155-time*.32)+.075*Math.sin(across/52+time*.46);
+  const strength=baseSpeed*k*(1+.10*Math.cos(across/105+along/210-time*.18));
+  const norm=Math.hypot(1,drift);
+  return [(dx+nx*drift)*strength/norm,(dy+ny*drift)*strength/norm];
+ }
+ function seed(warm=false){
+  const life=3.7+Math.random()*4.4,trailTime=1.05+Math.random()*.7;
+  const p={x:Math.random()*w,y:Math.random()*h,k:.72+Math.random()*.55,life,trailTime,
+   age:warm?1+Math.random()*(life-1.35):0,trail:[],lastSample:clock};
+  if(warm){
+   // Prewarm trails by integrating the same field backwards; the animation is visible immediately.
+   let x=p.x,y=p.y;const count=15,step=trailTime/count;
+   p.trail.push([x,y,clock]);
+   for(let i=1;i<=count;i++){const v=velocity(x,y,clock-(i-1)*step,p.k);x-=v[0]*step;y-=v[1]*step;p.trail.push([x,y,clock-i*step])}
+   p.trail.reverse();
+  }else p.trail.push([p.x,p.y,clock]);
+  return p;
  }
  function resize(){
   const nw=container.clientWidth,nh=container.clientHeight;if(nw===w&&nh===h)return;
   w=nw;h=nh;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);
-  particles=Array.from({length:Math.max(10,Math.min(52,Math.round(w*h/6800)))},()=>seed(true));
+  particles=Array.from({length:Math.max(32,Math.min(180,Math.round(w*h/2200)))},()=>seed(true));
  }
- // A long tapered streamline, gently curving about the selected wind bearing.
- // Curvature is visual only, not a second weather measurement.
- function sample(p,behind){
-  const offset=Math.sin(p.phase-behind*2*Math.PI/p.wave)*p.amp;
-  return [p.x-dx*behind+nx*offset,p.y-dy*behind+ny*offset];
- }
- function segment(p,from,to){
-  ctx.beginPath();const first=sample(p,from);ctx.moveTo(first[0],first[1]);
-  for(let i=1;i<=5;i++){const v=sample(p,from+(to-from)*i/5);ctx.lineTo(v[0],v[1])}
- }
- function paint(p,alpha){
-  // Fade in from a fine tail into a bright, rounded leading tip.
-  const bands=7;
-  for(let i=0;i<bands;i++){
-   const mix=(i+1)/bands,from=p.length*(1-i/bands),to=p.length*(1-(i+1)/bands);
-   segment(p,from,to);
-   ctx.strokeStyle="rgba(18,73,77,"+(alpha*mix*.55)+")";ctx.lineWidth=.8+mix*2.6;ctx.stroke();
-   ctx.strokeStyle="rgba(239,255,251,"+(alpha*mix*.95)+")";ctx.lineWidth=.45+mix*1.35;ctx.stroke();
-  }
-  // Small flow arrowheads distinguish a north/south wind from falling rain.
-  if(p.arrow){
-   const head=sample(p,0),back=sample(p,8),vx=head[0]-back[0],vy=head[1]-back[1],m=Math.hypot(vx,vy)||1,ux=vx/m,uy=vy/m;
-   ctx.beginPath();ctx.moveTo(head[0]-ux*8-uy*3.5,head[1]-uy*8+ux*3.5);ctx.lineTo(head[0],head[1]);ctx.lineTo(head[0]-ux*8+uy*3.5,head[1]-uy*8-ux*3.5);
-   ctx.strokeStyle="rgba(18,73,77,"+(alpha*.7)+")";ctx.lineWidth=3;ctx.stroke();
-   ctx.strokeStyle="rgba(247,255,251,"+(alpha*.96)+")";ctx.lineWidth=1.6;ctx.stroke();
-  }
+ function paint(p){
+  if(p.trail.length<2)return;
+  const tail=p.trail[0],length=Math.hypot(p.x-tail[0],p.y-tail[1]);if(length<1)return;
+  const alpha=Math.max(0,Math.min(1,p.age/.6,(p.life-p.age)/.8));
+  if(alpha<=0)return;
+  ctx.beginPath();ctx.moveTo(tail[0],tail[1]);
+  for(let i=1;i<p.trail.length;i++)ctx.lineTo(p.trail[i][0],p.trail[i][1]);
+  ctx.lineTo(p.x,p.y);
+  // A soft continuous light trail with an almost invisible tail and a brighter leading end.
+  const shade=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
+  shade.addColorStop(0,"rgba(13,53,65,0)");shade.addColorStop(.30,"rgba(13,53,65,"+(alpha*.10)+")");shade.addColorStop(1,"rgba(13,53,65,"+(alpha*.54)+")");
+  ctx.strokeStyle=shade;ctx.lineWidth=2.25;ctx.stroke();
+  const glow=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
+  glow.addColorStop(0,"rgba(249,255,255,0)");glow.addColorStop(.38,"rgba(249,255,255,"+(alpha*.25)+")");glow.addColorStop(.78,"rgba(249,255,255,"+(alpha*.75)+")");glow.addColorStop(1,"rgba(255,255,255,"+(alpha*.96)+")");
+  ctx.strokeStyle=glow;ctx.lineWidth=1.25;ctx.stroke();
  }
  function draw(t){
   if(stopped||!canvas.isConnected)return;resize();
-  const dt=Math.min(.05,prev?(t-prev)/1000:0);prev=t;
+  if(w<=0||h<=0){prev=t;frame=requestAnimationFrame(draw);return}
+  const dt=Math.max(0,Math.min(.06,prev?(t-prev)/1000:0));prev=t;clock+=dt;
   ctx.clearRect(0,0,w,h);ctx.lineCap="round";ctx.lineJoin="round";
   for(let i=0;i<particles.length;i++){
-   let p=particles[i],step=speed*p.k*dt;p.x+=dx*step;p.y+=dy*step;p.phase+=step*2*Math.PI/p.wave;p.age+=dt;
-   const margin=p.length+25;
-   if(p.x< -margin||p.x>w+margin||p.y< -margin||p.y>h+margin||p.age>p.life)p=particles[i]=seed();
-   const alpha=Math.max(0,Math.min(1,p.age/.7,(p.life-p.age)/.9))*.85;
-   if(alpha>0)paint(p,alpha);
+   let p=particles[i],v=velocity(p.x,p.y,clock,p.k);
+   p.x+=v[0]*dt;p.y+=v[1]*dt;p.age+=dt;
+   const margin=baseSpeed*p.k*p.trailTime+18;
+   if(p.x< -margin||p.x>w+margin||p.y< -margin||p.y>h+margin||p.age>=p.life)p=particles[i]=seed();
+   if(clock-p.lastSample>=.065){p.trail.push([p.x,p.y,clock]);p.lastSample=clock}
+   while(p.trail.length>1&&clock-p.trail[1][2]>p.trailTime)p.trail.shift();
+   paint(p);
   }
   frame=requestAnimationFrame(draw)
  }
- resize();frame=requestAnimationFrame(draw);stopWindLayer=()=>{stopped=true;cancelAnimationFrame(frame);canvas.remove()};
+ resize();frame=requestAnimationFrame(draw);
+ stopWindLayer=()=>{stopped=true;cancelAnimationFrame(frame);canvas.remove()};
 }
 function windMapControls(r){
  const valid=r&&M.num(r.wind)!==null&&M.num(r.wind_dir)!==null;
  const status=valid?(r.wind<=0?"Sakin • hareket yok":M.windName(r.wind_dir,r.wind)+" · "+fmt(r.wind)+" km/sa · "+stamp(r.time)):"Tahmin alınca hareket başlar";
- return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><p class="muted wind-map-note">Akış ve küçük oklar rüzgârın estiği yönü gösterir. Animasyon seçili nokta ve saati temsil eder; bölgesel ölçüm değildir.</p>';
+ return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><p class="muted wind-map-note">Parçacıklar rüzgârın estiği yönde akar. Seçili nokta ve saatin tahminini görselleştirir; bölgesel rüzgâr ölçümü değildir.</p>';
 }
 
 function weatherPage(){
