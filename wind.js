@@ -91,13 +91,12 @@ export function mountWind({map,container,row,days,showColors,onStatus}){
    const tail=p.trail[0],length=Math.hypot(p.x-tail[0],p.y-tail[1]);if(length<1.2)continue;
    const alpha=Math.max(0,Math.min(1,p.age/.35,(p.life-p.age)/.55));if(!alpha)continue;
    ctx.beginPath();ctx.moveTo(tail[0],tail[1]);for(let j=1;j<p.trail.length;j++)ctx.lineTo(p.trail[j][0],p.trail[j][1]);ctx.lineTo(p.x,p.y);
-   // A subtle pale halo for contrast over both dark roads and wind-speed colors.
+   // Thin purple outline keeps the light lavender flow legible on white map tiles.
    const halo=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
-   halo.addColorStop(0,"rgba(248,255,255,0)");halo.addColorStop(.45,"rgba(248,255,255,"+(alpha*.20)+")");halo.addColorStop(1,"rgba(248,255,255,"+(alpha*.66)+")");
+   halo.addColorStop(0,"rgba(68,40,119,0)");halo.addColorStop(.4,"rgba(78,43,134,"+(alpha*.38)+")");halo.addColorStop(1,"rgba(75,40,135,"+(alpha*.85)+")");
    ctx.strokeStyle=halo;ctx.lineWidth=4.3;ctx.stroke();
-   // Deep blue-green leading edge stays visible on pale map tiles.
    const ink=ctx.createLinearGradient(tail[0],tail[1],p.x,p.y);
-   ink.addColorStop(0,"rgba(0,43,75,0)");ink.addColorStop(.20,"rgba(0,49,83,"+(alpha*.47)+")");ink.addColorStop(.55,"rgba(0,61,100,"+(alpha*.91)+")");ink.addColorStop(1,"rgba(0,34,71,"+alpha+")");
+   ink.addColorStop(0,"rgba(173,138,238,0)");ink.addColorStop(.25,"rgba(173,138,238,"+(alpha*.50)+")");ink.addColorStop(.65,"rgba(187,150,249,"+(alpha*.91)+")");ink.addColorStop(1,"rgba(213,184,255,"+alpha+")");
    ctx.strokeStyle=ink;ctx.lineWidth=2.8;ctx.stroke();
   }
   frame=requestAnimationFrame(render);
