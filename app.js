@@ -1,6 +1,6 @@
 import D from "./data.js";
 import * as M from "./model.js";
-import {mountWind} from "./wind.js?v=regional-lavender-4";
+import {mountWind} from "./wind.js?v=density-1";
 const $=id=>document.getElementById(id), E=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const opt=(values,selected)=>values.map(v=>'<option '+(String(v)===String(selected)?'selected':'')+'>'+E(v)+'</option>').join("");
 const select=(id,values,value,label)=>'<label class="field">'+E(label)+'<select id="'+id+'">'+opt(values,value)+'</select></label>';
@@ -58,13 +58,13 @@ function windLayer(r){
  if(stopWindLayer){stopWindLayer();stopWindLayer=null}
  const container=$("map"),status=$("windFieldStatus");
  if(!container||!map||!windAnimation||!r||M.num(r.wind)===null||M.num(r.wind_dir)===null){if(status)status.textContent=windAnimation?"Tahmin alınca bölgesel akış başlar.":"Rüzgâr katmanı kapalı.";return}
- windController=mountWind({map,container,row:r,days,showColors:()=>windColors,onStatus:mode=>{if(!status?.isConnected)return;status.textContent=mode==="regional"?"Bölgesel model tahmini • renk ve akışlar seçili saate göre.":mode==="loading"?"Bölgesel rüzgâr yükleniyor…":"Bölgesel veri alınamadı • yalnızca seçili noktanın akışı gösteriliyor.";const legend=$("windLegend");if(legend)legend.hidden=mode!=="regional"||!windColors}});
+ windController=mountWind({map,container,row:r,days,showColors:()=>windColors,onStatus:mode=>{if(!status?.isConnected)return;status.textContent=mode==="regional"?"Bölgesel model tahmini • akış yoğunluğu ve hızı rüzgâr şiddetine göre değişir.":mode==="loading"?"Bölgesel rüzgâr yükleniyor…":"Bölgesel veri alınamadı • yalnızca seçili noktanın akışı gösteriliyor.";const legend=$("windLegend");if(legend)legend.hidden=mode!=="regional"||!windColors}});
  stopWindLayer=()=>{windController?.stop?.();windController=null;const legend=$("windLegend");if(legend)legend.hidden=true};
 }
 function windMapControls(r){
  const valid=r&&M.num(r.wind)!==null&&M.num(r.wind_dir)!==null;
  const status=valid?(M.windName(r.wind_dir,r.wind)+" · "+fmt(r.wind)+" km/sa · "+stamp(r.time)):"Tahmin alınca hareket başlar";
- return '<div class="wind-map-controls"><label class="wind-toggle"><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><label class="wind-toggle"><input id="windColors" type="checkbox" '+(windColors?'checked':'')+'><span>Rüzgâr renkleri</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><div id="windLegend" class="wind-legend" hidden><span>Rüzgâr (km/sa)</span><div class="wind-scale"><i></i><div><span>0</span><span>15</span><span>30</span><span>45</span><span>60</span><span>75+</span></div></div></div><p id="windFieldStatus" class="muted wind-map-note">Tahmin alınca bölgesel akış başlar.</p>';
+ return '<div class="wind-map-controls"><label class="wind-toggle" title="Rüzgâr hızlandıkça parçacıklar sıklaşır ve hızlanır."><input id="windMotion" type="checkbox" '+(windAnimation?'checked':'')+'><span>Hareketli rüzgâr</span></label><label class="wind-toggle"><input id="windColors" type="checkbox" '+(windColors?'checked':'')+'><span>Rüzgâr renkleri</span></label><span id="windMapStatus" class="wind-map-status">'+E(status)+'</span></div><div id="windLegend" class="wind-legend" hidden><span>Rüzgâr (km/sa)</span><div class="wind-scale"><i></i><div><span>0</span><span>15</span><span>30</span><span>45</span><span>60</span><span>75+</span></div></div></div><p id="windFieldStatus" class="muted wind-map-note">Tahmin alınca bölgesel akış başlar.</p>';
 }
 
 function applyMapFullscreen(resize=true){

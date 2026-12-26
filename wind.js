@@ -2,6 +2,14 @@
 const cache=new Map(), TTL=10*60*1000;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const finite=n=>typeof n==="number"&&Number.isFinite(n);
+// Particle density reflects wind speed in km/h: 5 -> sparse, 10 -> moderate,
+// 15 -> normal, 20 -> dense; cap the strongest winds for smooth rendering.
+const densityStops=[[0,0],[.3,0],[5,.32],[10,.65],[15,1],[20,1.45],[25,1.75],[35,2.08],[50,2.2]];
+export function windDensity(speed){
+ if(!finite(speed)||speed<=.3)return 0;
+ const n=clamp(speed,0,50);let i=1;while(i<densityStops.length-1&&n>densityStops[i][0])i++;
+ const [lo,a]=densityStops[i-1],[hi,b]=densityStops[i];return a+(b-a)*(n-lo)/(hi-lo);
+}
 export function vector(speed,direction){
  if(!finite(speed)||speed<0||!finite(direction))return null;
  const t=direction*Math.PI/180;
@@ -45,7 +53,7 @@ function hourGrid(points,raw,time){
  return {cols:points.cols,rows:points.rows,values};
 }
 export function mountWind({map,container,row,days,showColors,onStatus}){
- let stopped=false,moving=false,w=0,h=0,grid=null,regional=false,particles=[],prev=0,clock=0,frame=0,request=null,timer=0,seq=0;
+ let stopped=false,moving=false,w=0,h=0,grid=null,regional=false,particles=[],spawnCells=[],spawnTotal=0,prev=0,clock=0,frame=0,request=null,timer=0,seq=0;
  const fallback=vector(row.wind,row.wind_dir),ratio=Math.min(window.devicePixelRatio||1,2);
  const flow=document.createElement("canvas"),color=document.createElement("canvas");
  flow.className="wind-flow-canvas";color.className="wind-color-canvas";
@@ -59,14 +67,33 @@ export function mountWind({map,container,row,days,showColors,onStatus}){
   const speed=Math.min(112,8+mag*2.4)*k;
   return [p.u/mag*speed,p.v/mag*speed];
  }
+ // Weight new particle positions by LOCAL model wind speed, so a strong
+ // part of the map is visibly denser than a calm part at the same hour.
+ function buildSpawnDistribution(){
+  spawnCells=[];spawnTotal=0;const cols=16,rows=10;
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+   const x0=w*i/cols,y0=h*j/rows,cw=w/cols,ch=h/rows,p=lookup(x0+cw/2,y0+ch/2);
+   const weight=p?windDensity(p.speed):0;
+   if(weight>0){spawnTotal+=weight;spawnCells.push({x0,y0,cw,ch,limit:spawnTotal})}
+  }
+  const mean=spawnTotal/(cols*rows),base=Math.max(16,Math.min(230,w*h/1850));
+  return Math.min(480,Math.round(base*mean));
+ }
+ function spawnPosition(){
+  if(!spawnCells.length)return [Math.random()*w,Math.random()*h];
+  const target=Math.random()*spawnTotal;let lo=0,hi=spawnCells.length-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(spawnCells[mid].limit>target)hi=mid;else lo=mid+1}
+  const cell=spawnCells[lo];return [cell.x0+Math.random()*cell.cw,cell.y0+Math.random()*cell.ch];
+ }
  function seed(warm=false){
   const life=2.5+Math.random()*3.5,span=.65+Math.random()*.65;
-  const p={x:Math.random()*w,y:Math.random()*h,k:.76+Math.random()*.45,age:warm?.6+Math.random()*(life-.75):0,life,span,trail:[],last:clock};
+  const [sx,sy]=spawnPosition();
+  const p={x:sx,y:sy,k:.76+Math.random()*.45,age:warm?.6+Math.random()*(life-.75):0,life,span,trail:[],last:clock};
   let x=p.x,y=p.y;p.trail.push([x,y,clock]);
   if(warm){const n=10,dt=span/n;for(let i=1;i<=n;i++){const v=stepVector(x,y,p.k);x-=v[0]*dt;y-=v[1]*dt;p.trail.push([x,y,clock-i*dt])}p.trail.reverse()}
   return p;
  }
- function seedAll(){particles=Array.from({length:Math.max(25,Math.min(260,Math.round(w*h/1850)))},()=>seed(true))}
+ function seedAll(){const count=buildSpawnDistribution();particles=Array.from({length:count},()=>seed(true))}
  function paintColors(){
   color.hidden=!showColors()||!regional||moving; if(color.hidden)return;
   const cw=Math.max(32,Math.min(160,Math.ceil(w/7))),ch=Math.max(20,Math.min(90,Math.ceil(h/7)));color.width=cw;color.height=ch;
